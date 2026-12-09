@@ -1,0 +1,19 @@
+# Segredos: NUNCA versionar
+.env
+*.env
+!.env.example
+
+# Build
+target/
+
+# IDE
+.idea/
+*.iml
+.vscode/
+
+# Dados locais (fase 2: SQLite)
+data/
+*.db
+
+# Logs
+*.log

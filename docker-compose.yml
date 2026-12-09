@@ -1,0 +1,15 @@
+# Sem "ports": o bot só faz conexões de saída (Telegram e Seerr). Nada fica exposto.
+services:
+  bazinga-bot:
+    build: .
+    container_name: bazinga-bot
+    restart: unless-stopped
+    env_file: .env
+    mem_limit: 256m
+    networks:
+      - homelab
+
+# Rede Docker já existente, a mesma do Seerr, para acessar por http://seerr:5055
+networks:
+  homelab:
+    external: true
