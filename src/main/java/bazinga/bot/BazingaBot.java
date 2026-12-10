@@ -2,6 +2,8 @@ package bazinga.bot;
 
 import bazinga.Config;
 import bazinga.bot.CallbackData.Audio;
+import bazinga.notify.PendingRequest;
+import bazinga.notify.PendingStore;
 import bazinga.seerr.Availability;
 import bazinga.seerr.MediaType;
 import bazinga.seerr.SearchResult;
@@ -17,6 +19,7 @@ import bazinga.telegram.TelegramGateway.Message;
 import bazinga.telegram.TelegramGateway.Update;
 import bazinga.telegram.TelegramGateway.User;
 
+import java.time.Clock;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -42,19 +45,25 @@ public final class BazingaBot implements Consumer<Update> {
 
             Depois é só tocar em "Pedir" e escolher Dublado ou Legendado.""";
 
+    static final String WILL_NOTIFY = "Te aviso aqui quando chegar no Jellyfin. 📬";
+
     static final String DUBBED_WARNING =
             "⚠️ A versão dublada pode demorar ou nem existir. Se não chegar, avise quem cuida do servidor.";
 
     private final TelegramGateway telegram;
     private final Seerr seerr;
     private final Config config;
+    private final PendingStore pending;
+    private final Clock clock;
     /** Para avisar o admin só uma vez por intruso, não a cada mensagem. */
     private final Set<Long> reportedStrangers = ConcurrentHashMap.newKeySet();
 
-    public BazingaBot(TelegramGateway telegram, Seerr seerr, Config config) {
+    public BazingaBot(TelegramGateway telegram, Seerr seerr, Config config, PendingStore pending, Clock clock) {
         this.telegram = telegram;
         this.seerr = seerr;
         this.config = config;
+        this.pending = pending;
+        this.clock = clock;
     }
 
     @Override
@@ -230,7 +239,8 @@ public final class BazingaBot implements Consumer<Update> {
         // Remove os botões antes de pedir, para um segundo toque não gerar pedido duplicado.
         telegram.editReplyMarkup(chatId, message.messageId(), null);
 
-        String title = titleFrom(message) + (data.season() == null ? "" : ", temporada " + data.season());
+        String baseTitle = titleFrom(message);
+        String title = baseTitle + (data.season() == null ? "" : ", temporada " + data.season());
         boolean dubbed = data.audio() == Audio.DUBBED;
         // Legendado não envia perfil: o Seerr usa o padrão dele (e o roteamento de anime continua valendo).
         Integer profileId = !dubbed ? null
@@ -246,19 +256,41 @@ public final class BazingaBot implements Consumer<Update> {
                 return;
             }
             String confirmation = "🎉 Pedido feito! " + title + ", " + (dubbed ? "dublado" : "legendado") + ". Bazinga!";
+            if (track(chatId, data, baseTitle, dubbed)) {
+                confirmation += "\n" + WILL_NOTIFY;
+            }
             if (dubbed) {
                 confirmation += "\n\n" + DUBBED_WARNING;
             }
             telegram.sendMessage(chatId, confirmation, null);
         } catch (SeerrException e) {
             if (e.httpStatus() == 409) {
-                telegram.sendMessage(chatId, "⏳ " + title + " já tinha sido pedido. É só aguardar!", null);
+                String waiting = "⏳ " + title + " já tinha sido pedido. É só aguardar!";
+                // A versão que vai chegar é a do pedido original, não a escolhida agora.
+                if (track(chatId, data, baseTitle, null)) {
+                    waiting += "\n" + WILL_NOTIFY;
+                }
+                telegram.sendMessage(chatId, waiting, null);
                 return;
             }
             LOG.warning("Pedido falhou: " + e.getMessage());
             // Devolve os botões para dar para tentar de novo.
             telegram.editReplyMarkup(chatId, message.messageId(), audioKeyboard(data.type(), data.tmdbId(), data.season()));
             telegram.sendMessage(chatId, "😵 Não consegui fazer o pedido agora. Tenta de novo daqui a pouco.", null);
+        }
+    }
+
+    /**
+     * Anota o pedido para o aviso de chegada. O pedido no Seerr já foi feito: se anotar falhar,
+     * só registra no log e a confirmação segue, sem a promessa de aviso.
+     */
+    private boolean track(long chatId, CallbackData data, String title, Boolean dubbed) {
+        try {
+            pending.add(new PendingRequest(chatId, data.type(), data.tmdbId(), data.season(), title, dubbed, clock.instant()));
+            return true;
+        } catch (RuntimeException e) {
+            LOG.warning("Não consegui anotar o pedido para avisar quando chegar: " + e.getMessage());
+            return false;
         }
     }
 

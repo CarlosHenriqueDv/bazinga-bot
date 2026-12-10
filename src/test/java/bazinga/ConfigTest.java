@@ -6,6 +6,7 @@ import org.junit.jupiter.api.io.TempDir;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
@@ -38,6 +39,29 @@ class ConfigTest {
         assertFalse(config.isAllowed(333L));
         assertNull(config.adminChatId());
         assertEquals(8, config.radarrDubProfileId());
+        assertEquals(Path.of("data"), config.dataDir());
+        assertEquals(Duration.ofMinutes(5), config.checkInterval());
+    }
+
+    @Test
+    void aceitaPastaEIntervaloDaConferencia() {
+        Map<String, String> values = valid();
+        values.put("DATA_DIR", "/app/data");
+        values.put("CHECK_INTERVAL_MINUTES", "10");
+
+        Config config = Config.fromMap(values);
+        assertEquals(Path.of("/app/data"), config.dataDir());
+        assertEquals(Duration.ofMinutes(10), config.checkInterval());
+    }
+
+    @Test
+    void recusaIntervaloInvalido() {
+        Map<String, String> values = valid();
+        values.put("CHECK_INTERVAL_MINUTES", "0");
+        assertTrue(assertThrows(IllegalStateException.class, () -> Config.fromMap(values)).getMessage().contains("CHECK_INTERVAL_MINUTES"));
+
+        values.put("CHECK_INTERVAL_MINUTES", "cinco");
+        assertTrue(assertThrows(IllegalStateException.class, () -> Config.fromMap(values)).getMessage().contains("CHECK_INTERVAL_MINUTES"));
     }
 
     @Test

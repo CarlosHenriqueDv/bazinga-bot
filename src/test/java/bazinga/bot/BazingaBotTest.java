@@ -1,6 +1,9 @@
 package bazinga.bot;
 
 import bazinga.Config;
+import bazinga.Json;
+import bazinga.notify.PendingRequest;
+import bazinga.notify.PendingStore;
 import bazinga.seerr.Availability;
 import bazinga.seerr.MediaType;
 import bazinga.seerr.SearchResult;
@@ -14,14 +17,22 @@ import bazinga.telegram.TelegramGateway.Keyboard;
 import bazinga.telegram.TelegramGateway.Message;
 import bazinga.telegram.TelegramGateway.Update;
 import bazinga.telegram.TelegramGateway.User;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import java.net.URI;
+import java.nio.file.Path;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -30,11 +41,22 @@ class BazingaBotTest {
     private static final long ADMIN = 111L;
     private static final long STRANGER = 999L;
     private static final Config CONFIG = new Config("t", URI.create("http://seerr:5055"), "k",
-            Set.of(ADMIN), ADMIN, 8, 18);
+            Set.of(ADMIN), ADMIN, 8, 18, Path.of("data"), Duration.ofMinutes(5));
+    private static final Instant NOW = Instant.parse("2026-12-09T12:00:00Z");
+
+    @TempDir
+    Path dir;
 
     private final FakeTelegram telegram = new FakeTelegram();
     private final FakeSeerr seerr = new FakeSeerr();
-    private final BazingaBot bot = new BazingaBot(telegram, seerr, CONFIG);
+    private PendingStore pending;
+    private BazingaBot bot;
+
+    @BeforeEach
+    void setUp() {
+        pending = PendingStore.open(dir.resolve("pending.json"), Json.mapper());
+        bot = new BazingaBot(telegram, seerr, CONFIG, pending, Clock.fixed(NOW, ZoneOffset.UTC));
+    }
 
     @Test
     void estranhoEhBarradoEAdminAvisadoUmaVez() {
@@ -148,6 +170,53 @@ class BazingaBotTest {
     }
 
     @Test
+    void pedidoFeitoFicaAnotadoParaOAviso() {
+        bot.accept(callback(ADMIN, "r:t:1396:d:3"));
+
+        assertEquals(List.of(new PendingRequest(ADMIN, MediaType.TV, 1396, 3, "Matrix (1999)", true, NOW)), pending.snapshot());
+        assertTrue(telegram.sent.getFirst().contains(BazingaBot.WILL_NOTIFY));
+    }
+
+    @Test
+    void pedidoDuplicadoTambemFicaAnotado() {
+        seerr.failWith = new SeerrException("Seerr respondeu HTTP 409", 409);
+        bot.accept(callback(ADMIN, "r:m:603:l"));
+
+        assertEquals(1, pending.snapshot().size());
+        assertNull(pending.snapshot().getFirst().dubbed(), "versão é a do pedido original");
+        assertTrue(telegram.sent.getFirst().contains(BazingaBot.WILL_NOTIFY));
+    }
+
+    @Test
+    void nadaNovoParaPedirNaoFicaAnotado() {
+        seerr.nextRequestId = 0L;
+        bot.accept(callback(ADMIN, "r:m:603:l"));
+
+        assertTrue(pending.snapshot().isEmpty());
+        assertTrue(telegram.sent.getFirst().contains("não havia nada novo"));
+    }
+
+    @Test
+    void falhaAoAnotarNaoImpedeAConfirmacao() throws Exception {
+        // Um arquivo no lugar da pasta faz a gravação falhar
+        java.nio.file.Files.writeString(dir.resolve("bloqueio"), "x");
+        PendingStore broken = PendingStore.open(dir.resolve("bloqueio").resolve("pending.json"), Json.mapper());
+        BazingaBot botWithBrokenStore = new BazingaBot(telegram, seerr, CONFIG, broken, Clock.fixed(NOW, ZoneOffset.UTC));
+
+        botWithBrokenStore.accept(callback(ADMIN, "r:m:603:l"));
+
+        assertTrue(telegram.sent.getFirst().contains("Pedido feito!"));
+        assertFalse(telegram.sent.getFirst().contains(BazingaBot.WILL_NOTIFY), "sem anotar, não promete aviso");
+    }
+
+    @Test
+    void falhaNoPedidoNaoAnota() {
+        seerr.failWith = new SeerrException("falha de rede", 0);
+        bot.accept(callback(ADMIN, "r:m:603:d"));
+        assertTrue(pending.snapshot().isEmpty());
+    }
+
+    @Test
     void falhaNoPedidoDevolveOsBotoes() {
         seerr.failWith = new SeerrException("falha de rede", 0);
         bot.accept(callback(ADMIN, "r:m:603:d"));
@@ -197,10 +266,12 @@ class BazingaBotTest {
         List<SearchResult> results = List.of();
         List<SeasonInfo> seasons = List.of();
         SeerrException failWith;
+        Long nextRequestId;
 
         @Override public String currentUserName() { return "admin"; }
         @Override public List<SearchResult> search(String query) { searches.add(query); return results; }
         @Override public List<SeasonInfo> seasons(int tmdbId) { return seasons; }
+        @Override public Availability movieAvailability(int tmdbId) { return Availability.REQUESTED; }
 
         @Override
         public long request(MediaType type, int tmdbId, Integer season, Integer profileId) {
@@ -208,7 +279,7 @@ class BazingaBotTest {
                 throw failWith;
             }
             requests.add(type.apiValue() + " " + tmdbId + " " + season + " " + profileId);
-            return requests.size();
+            return nextRequestId != null ? nextRequestId : requests.size();
         }
     }
 }

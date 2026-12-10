@@ -101,6 +101,23 @@ class HttpSeerrClientTest {
     }
 
     @Test
+    void interpretaSituacaoDoFilme() throws Exception {
+        ObjectMapper json = new ObjectMapper();
+        assertEquals(Availability.REQUESTABLE, HttpSeerrClient.parseMovieAvailability(json.readTree(
+                "{\"id\":603,\"title\":\"Matrix\"}")), "sem mediaInfo: nunca pedido");
+        assertEquals(Availability.AVAILABLE, HttpSeerrClient.parseMovieAvailability(json.readTree(
+                "{\"id\":603,\"mediaInfo\":{\"status\":5,\"requests\":[{\"id\":1,\"status\":2}]}}")));
+        assertEquals(Availability.REQUESTED, HttpSeerrClient.parseMovieAvailability(json.readTree(
+                "{\"id\":603,\"mediaInfo\":{\"status\":3}}")));
+        assertEquals(Availability.REQUESTED, HttpSeerrClient.parseMovieAvailability(json.readTree(
+                "{\"id\":603,\"mediaInfo\":{\"status\":1,\"requests\":[{\"id\":1,\"status\":1}]}}")),
+                "pedido aberto conta como pedido mesmo com status desconhecido");
+        assertEquals(Availability.REQUESTABLE, HttpSeerrClient.parseMovieAvailability(json.readTree(
+                "{\"id\":603,\"mediaInfo\":{\"status\":1,\"requests\":[{\"id\":1,\"status\":3}]}}")),
+                "pedido recusado não conta");
+    }
+
+    @Test
     void statusDesconhecidoContaComoPedivel() {
         assertEquals(Availability.REQUESTABLE, Availability.fromStatus(null));
         assertEquals(Availability.REQUESTABLE, Availability.fromStatus(1));

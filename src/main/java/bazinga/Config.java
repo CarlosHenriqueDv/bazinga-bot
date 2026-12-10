@@ -6,6 +6,7 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -28,7 +29,13 @@ public record Config(
         Set<Long> allowedChatIds,
         Long adminChatId,
         int radarrDubProfileId,
-        int sonarrDubProfileId) {
+        int sonarrDubProfileId,
+        Path dataDir,
+        Duration checkInterval) {
+
+    /** Pasta do {@code pending.json}. Relativa: no Docker vira /app/data; pela IDE, data/ do projeto. */
+    static final String DEFAULT_DATA_DIR = "data";
+    static final int DEFAULT_CHECK_INTERVAL_MINUTES = 5;
 
     public static Config load(Map<String, String> environment, Path dotEnvFile) {
         Map<String, String> values = new HashMap<>(readDotEnv(dotEnvFile));
@@ -46,6 +53,8 @@ public record Config(
         String admin = optional(values, "ADMIN_CHAT_ID");
         String radarrDub = required(values, "RADARR_PROFILE_DUBLADO", problems);
         String sonarrDub = required(values, "SONARR_PROFILE_DUBLADO", problems);
+        String dataDir = optional(values, "DATA_DIR");
+        String checkInterval = optional(values, "CHECK_INTERVAL_MINUTES");
 
         URI seerrUri = null;
         if (seerrUrl != null) {
@@ -66,11 +75,17 @@ public record Config(
         Long adminId = admin == null ? null : parseLong(admin, "ADMIN_CHAT_ID", problems);
         Integer radarrProfile = radarrDub == null ? null : parseInt(radarrDub, "RADARR_PROFILE_DUBLADO", problems);
         Integer sonarrProfile = sonarrDub == null ? null : parseInt(sonarrDub, "SONARR_PROFILE_DUBLADO", problems);
+        Integer intervalMinutes = checkInterval == null ? Integer.valueOf(DEFAULT_CHECK_INTERVAL_MINUTES)
+                : parseInt(checkInterval, "CHECK_INTERVAL_MINUTES", problems);
+        if (intervalMinutes != null && intervalMinutes < 1) {
+            problems.add("CHECK_INTERVAL_MINUTES precisa ser pelo menos 1");
+        }
 
         if (!problems.isEmpty()) {
             throw new IllegalStateException("Configuração inválida:\n  - " + String.join("\n  - ", problems));
         }
-        return new Config(token, seerrUri, seerrApiKey, allowedIds, adminId, radarrProfile, sonarrProfile);
+        return new Config(token, seerrUri, seerrApiKey, allowedIds, adminId, radarrProfile, sonarrProfile,
+                Path.of(dataDir == null ? DEFAULT_DATA_DIR : dataDir), Duration.ofMinutes(intervalMinutes));
     }
 
     public boolean isAllowed(long userId) {

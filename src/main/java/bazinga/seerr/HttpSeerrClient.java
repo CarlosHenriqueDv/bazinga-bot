@@ -63,6 +63,11 @@ public final class HttpSeerrClient implements Seerr {
     }
 
     @Override
+    public Availability movieAvailability(int tmdbId) {
+        return parseMovieAvailability(send(get("/movie/" + tmdbId)));
+    }
+
+    @Override
     public long request(MediaType type, int tmdbId, Integer season, Integer profileId) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("mediaType", type.apiValue());
@@ -128,6 +133,31 @@ public final class HttpSeerrClient implements Seerr {
             }
         }
         return results;
+    }
+
+    /**
+     * Situação de um filme pela resposta de {@code GET /movie/{id}}: {@code mediaInfo.status}, e um
+     * pedido aberto (1 = aguardando aprovação, 2 = aprovado) conta como "pedido" mesmo que o
+     * status ainda não tenha mudado. Sem {@code mediaInfo}, o filme nunca foi pedido.
+     */
+    static Availability parseMovieAvailability(JsonNode movieDetails) {
+        JsonNode mediaInfo = movieDetails.path("mediaInfo");
+        JsonNode status = mediaInfo.path("status");
+        Availability availability = Availability.fromStatus(status.isNumber() ? status.asInt() : null);
+        if (availability == Availability.REQUESTABLE && hasOpenRequest(mediaInfo.path("requests"))) {
+            return Availability.REQUESTED;
+        }
+        return availability;
+    }
+
+    private static boolean hasOpenRequest(JsonNode requests) {
+        for (JsonNode request : requests) {
+            int requestStatus = request.path("status").asInt();
+            if (requestStatus == 1 || requestStatus == 2) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

@@ -12,5 +12,9 @@ FROM eclipse-temurin:25-jre
 RUN useradd --system --no-create-home --uid 10001 bazinga
 WORKDIR /app
 COPY --from=build /src/target/bazinga-bot.jar app.jar
+# Pasta dos pedidos pendentes (pending.json). Criada aqui, com dono bazinga, para o volume
+# nomeado nascer com a mesma permissão: o bot roda sem root e precisa gravar nela.
+RUN mkdir /app/data && chown bazinga /app/data
+VOLUME /app/data
 USER bazinga
 ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75", "-jar", "app.jar"]

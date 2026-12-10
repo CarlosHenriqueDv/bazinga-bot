@@ -18,6 +18,9 @@ public interface Seerr {
     /** Temporadas de uma série, com a situação de cada uma. Especiais (temporada 0) ficam de fora. */
     List<SeasonInfo> seasons(int tmdbId);
 
+    /** Situação de um filme no servidor; pedido aberto conta como "pedido" mesmo antes de o status mudar. */
+    Availability movieAvailability(int tmdbId);
+
     /**
      * Cria um pedido.
      *

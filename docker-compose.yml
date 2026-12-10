@@ -6,8 +6,14 @@ services:
     restart: unless-stopped
     env_file: .env
     mem_limit: 256m
+    volumes:
+      # Pedidos esperando o aviso de "chegou": sobrevivem a restart e rebuild
+      - bazinga-data:/app/data
     networks:
       - homelab
+
+volumes:
+  bazinga-data:
 
 # Rede Docker já existente, a mesma do Seerr, para acessar por http://seerr:5055
 networks:

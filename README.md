@@ -11,6 +11,9 @@ Você:    (toca em Pedir)
 Bazinga: [🇧🇷 Dublado] [🔤 Legendado]
 Você:    (toca em Dublado)
 Bazinga: 🎉 Pedido feito! Matrix (1999), dublado. Bazinga!
+         Te aviso aqui quando chegar no Jellyfin. 📬
+   (horas depois)
+Bazinga: 🍿 Matrix (1999) chegou no Jellyfin! Versão dublada. Bom filme!
 ```
 
 Séries são pedidas **uma temporada por vez**, para não sobrecarregar os downloads:
@@ -42,6 +45,12 @@ Bazinga: 🎉 Pedido feito! Breaking Bad (2008), temporada 3, legendado. Bazinga
   ou em download) e `🟡 em parte`. Essas só mostram um aviso ao tocar; as demais podem ser
   pedidas. Especiais (temporada 0) não aparecem. Exige pedidos parciais de série ligados
   no Seerr (Settings → General; `partialRequestsEnabled` no `settings.json`).
+- **Avisa quando chega, só para quem pediu.** Cada pedido fica anotado em `data/pending.json`
+  e, a cada `CHECK_INTERVAL_MINUTES`, o bot confere no Seerr se o título já está no Jellyfin.
+  Filme avisa quando fica disponível; temporada de série avisa uma vez, quando chegam os
+  primeiros episódios.
+  Se o título voltar a "pode pedir" no Seerr (pedido recusado ou apagado), o bot avisa e para
+  de acompanhar; depois de 30 dias sem chegar (caso clássico: dublado que não existe), também.
 - Pedidos entram no Seerr em nome do dono da API key (normalmente o admin), então são
   aprovados automaticamente.
 
@@ -58,6 +67,8 @@ Copie `.env.example` para `.env` e preencha. O `.env` está no `.gitignore` e **
 | `ADMIN_CHAT_ID` | Opcional: recebe aviso de acesso negado |
 | `RADARR_PROFILE_DUBLADO` | Id do perfil de qualidade dublado no Radarr |
 | `SONARR_PROFILE_DUBLADO` | Id do perfil de qualidade dublado no Sonarr |
+| `CHECK_INTERVAL_MINUTES` | Opcional: intervalo da conferência de chegada, em minutos (padrão 5) |
+| `DATA_DIR` | Opcional: pasta do `pending.json` (padrão `data`; no Docker, `/app/data` no volume `bazinga-data`) |
 
 **Descobrir o id de alguém:** a pessoa manda qualquer mensagem para o bot; o log mostra
 `Acesso negado para Fulano [id 123456789]` (e o admin recebe o mesmo aviso).
@@ -109,5 +120,4 @@ pela IDE (o log avisa com "Outra instância do bot está buscando mensagens").
 
 - [x] Busca, escolha dublado/legendado e pedido
 - [x] Séries: escolha de uma temporada por pedido, com a situação de cada uma
-- [ ] Aviso de "ficou disponível" só para quem pediu
-- [ ] Séries: aviso de temporadas parciais e completa
+- [x] Aviso de "ficou disponível" só para quem pediu (séries: quando chegam os primeiros episódios)

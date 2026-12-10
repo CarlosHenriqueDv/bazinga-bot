@@ -1,6 +1,8 @@
 package bazinga;
 
 import bazinga.bot.BazingaBot;
+import bazinga.notify.ArrivalChecker;
+import bazinga.notify.PendingStore;
 import bazinga.seerr.HttpSeerrClient;
 import bazinga.seerr.Seerr;
 import bazinga.seerr.SeerrException;
@@ -12,7 +14,11 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 
 import java.net.http.HttpClient;
 import java.nio.file.Path;
+import java.time.Clock;
 import java.time.Duration;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 import java.util.logging.Logger;
 
 public final class Main {
@@ -65,7 +71,24 @@ public final class Main {
                     + (e.httpStatus() == 401 || e.httpStatus() == 403 ? ". Confira SEERR_API_KEY." : ""));
         }
 
+        Path pendingFile = config.dataDir().resolve("pending.json");
+        PendingStore pending = PendingStore.open(pendingFile, json);
+        Clock clock = Clock.systemUTC();
+
+        // Thread própria para a conferência não atrasar as respostas do bot. Daemon: não segura
+        // a JVM aberta se o loop do Telegram terminar.
+        ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor(task -> {
+            Thread thread = new Thread(task, "conferencia-de-pedidos");
+            thread.setDaemon(true);
+            return thread;
+        });
+        long intervalSeconds = config.checkInterval().toSeconds();
+        scheduler.scheduleWithFixedDelay(new ArrivalChecker(pending, seerr, telegram, clock, config.checkInterval()),
+                60, intervalSeconds, TimeUnit.SECONDS);
+        LOG.info("Acompanhando " + pending.snapshot().size() + " pedido(s) em " + pendingFile.toAbsolutePath()
+                + ", conferindo a cada " + config.checkInterval().toMinutes() + " min.");
+
         LOG.info("Bazinga no ar! " + config.allowedChatIds().size() + " pessoa(s) liberada(s).");
-        new UpdatePoller(telegram, new BazingaBot(telegram, seerr, config)).run();
+        new UpdatePoller(telegram, new BazingaBot(telegram, seerr, config, pending, clock)).run();
     }
 }
